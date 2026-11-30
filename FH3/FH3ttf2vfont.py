@@ -495,6 +495,8 @@ def convert(a):
         out += struct.pack('<%dH' % len(i), *i)
     open(a.output, 'wb').write(out)
     print("wrote %s: %d glyphs, %d kerning pairs, %d bytes" % (a.output, len(glyphs), len(kern), len(out)))
+    
+    print("\nCongratulations! You have successfully converted ttf to vfont. for Forza Horizon 3")
 
 
 def main():
