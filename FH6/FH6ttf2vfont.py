@@ -570,7 +570,7 @@ def convert(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 2 .vfont")
+    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 6 .vfont")
     ap.add_argument('input')
     ap.add_argument('output')
     ap.add_argument('--template', help="original .vfont: copy header fields and code point set")

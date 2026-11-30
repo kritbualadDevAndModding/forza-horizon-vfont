@@ -495,12 +495,12 @@ def convert(a):
         out += struct.pack('<%dH' % len(i), *i)
     open(a.output, 'wb').write(out)
     print("wrote %s: %d glyphs, %d kerning pairs, %d bytes" % (a.output, len(glyphs), len(kern), len(out)))
-    
+
     print("\nCongratulations! You have successfully converted ttf to vfont. for Forza Horizon 3")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 2 .vfont")
+    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 3 .vfont")
     ap.add_argument('input')
     ap.add_argument('output')
     ap.add_argument('--template', help="original .vfont: copy header fields and code point set")
