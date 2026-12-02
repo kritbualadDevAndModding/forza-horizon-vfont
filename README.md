@@ -15,10 +15,10 @@ Install fonttools
 Convert .ttf to .vfont
 ___
 ### Forza Horizon 2
-**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont`**
+**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
 ___
 ### Forza Horizon 3
-**`python make_onebatch.py YourFonts.ttf Anthem_A.vfont YourFonts.vfont --all`**
+**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
 ___
 ### Forza Horizon 4 / 5
 **`python FH4FH5ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name Horizon_A --all`**
