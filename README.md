@@ -18,7 +18,7 @@ ___
 **`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
 ___
 ### Forza Horizon 3
-**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
+**`python FH3ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
 ___
 ### Forza Horizon 4 / 5
 **`python FH4FH5ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name Horizon_A --all`**
