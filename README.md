@@ -15,16 +15,16 @@ Install fonttools
 Convert .ttf to .vfont
 ___
 ### Forza Horizon 2
-**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
+**`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name YourFonts --all`**
 ___
 ### Forza Horizon 3
-**`python FH3ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name Anthem_A --all`**
+**`python FH3ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name YourFonts --all`**
 ___
 ### Forza Horizon 4 / 5
-**`python FH4FH5ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name Horizon_A --all`**
+**`python FH4FH5ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name YourFonts --all`**
 ___
 ### Forza Horizon 6
-**`python FH6ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name Horizon_A --all`**
+**`python FH6ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Horizon_A.vfont --name YourFonts --all`**
 ___
 The **`--template`** argument specifies the source **`.vfont`** file to be used as a template; the script will copy its header and utilize the same character set expected by the game. It is highly recommended to always include this.
 ___
