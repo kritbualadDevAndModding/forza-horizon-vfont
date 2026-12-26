@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-FH4ttf2vfont.py  -  convert a TrueType/OpenType font into Forza Horizon 4 Steam Edition.vfont
+ttf2vfont.py  -  convert a TrueType/OpenType font into Forza Horizon 2 (Durango) .vfont
 
 Usage
     pip install fonttools
-    python FH4ttf2vfont.py comic.ttf Anthem_A.vfont
-    python FH4ttf2vfont.py comic.ttf Anthem_A.vfont --template original/Anthem_A.vfont
+    python ttf2vfont.py comic.ttf Anthem_A.vfont
+    python ttf2vfont.py comic.ttf Anthem_A.vfont --template original/Anthem_A.vfont
 
 Recommended: pass --template with the ORIGINAL .vfont you are replacing. The script then
   * copies the unknown header fields from it,
@@ -35,10 +35,11 @@ Test on a COPY of the game files and keep backups.
 import argparse, math, os, struct, sys
 
 try:
+    import numpy as np
     from fontTools.ttLib import TTFont
     from fontTools.pens.basePen import BasePen
 except ImportError:
-    sys.exit("fontTools is required:  pip install fonttools")
+    sys.exit("fontTools and numpy are required:  pip install fonttools numpy")
 
 # header bytes 0x90..0xBF taken from Anthem_A.vfont (used when no --template is given)
 DEFAULT_HDR = bytes.fromhex(
@@ -58,6 +59,13 @@ DEFAULT_HDR_FH4 = bytes.fromhex(
     "0100000007070000cf0100005e000000"
     "8f05000048feffffcd00000007070000"
     "31feffff5e0000000008000056050000")   # bytes 0x84..0xC3 of Horizon_A.vfont (FH4)
+
+DEFAULT_HDR_FH6 = bytes.fromhex(
+    "010001001b2f3d3e000000007b148e3f"
+    "0100000058110000a005000000000000"
+    "ac0d0000c0fcffff2003000058110000"
+    "60faffff00000000a00f0000200b0000"
+    "38080000")   # bytes 0x84..0xC7 of Horizon_A.vfont (FH6)
 
 # --------------------------------------------------------------------------- outline
 class FlattenPen(BasePen):
@@ -177,8 +185,9 @@ def group_contours(contours):
 
 # --------------------------------------------------------------------------- inset
 def offset_ring(ring, d):
-    """Miter offset of a CCW-interior-left ring by d to the left (inward). Returns new points."""
+    """Miter offset of a CCW-interior-left ring to the left (inward). d: float or one distance per vertex."""
     n = len(ring)
+    per = hasattr(d, '__len__')
     out = []
     for i in range(n):
         a, b, c = ring[i - 1], ring[i], ring[(i + 1) % n]
@@ -188,8 +197,81 @@ def offset_ring(ring, d):
         n2 = (-e2[1] / l2, e2[0] / l2)
         k = 1 + n1[0] * n2[0] + n1[1] * n2[1]
         k = max(k, 0.35)                       # miter limit
-        out.append((b[0] + d * (n1[0] + n2[0]) / k, b[1] + d * (n1[1] + n2[1]) / k))
+        dv = d[i] if per else d
+        out.append((b[0] + dv * (n1[0] + n2[0]) / k, b[1] + dv * (n1[1] + n2[1]) / k))
     return out
+
+
+def _edges(rings):
+    A, B, rid, eid = [], [], [], []
+    for r, ring in enumerate(rings):
+        n = len(ring)
+        for i in range(n):
+            A.append(ring[i]); B.append(ring[(i + 1) % n]); rid.append(r); eid.append(i)
+    return np.array(A, float), np.array(B, float), np.array(rid), np.array(eid)
+
+
+def local_widths(rings, cap):
+    """Distance from every vertex, along its inward normal, to the nearest other edge (thickness of the stroke)."""
+    A, B, rid, eid = _edges(rings)
+    D = B - A
+    res = []
+    for r, ring in enumerate(rings):
+        n = len(ring)
+        P = np.array(ring, float)
+        prev = np.roll(P, 1, axis=0)
+        nxt = np.roll(P, -1, axis=0)
+        e1 = P - prev
+        e2 = nxt - P
+        n1 = np.stack([-e1[:, 1], e1[:, 0]], 1) / np.maximum(np.hypot(e1[:, 0], e1[:, 1]), 1e-12)[:, None]
+        n2 = np.stack([-e2[:, 1], e2[:, 0]], 1) / np.maximum(np.hypot(e2[:, 0], e2[:, 1]), 1e-12)[:, None]
+        u = n1 + n2
+        ul = np.hypot(u[:, 0], u[:, 1])
+        u = u / np.maximum(ul, 1e-12)[:, None]
+        w = np.full(n, cap * 10.0)
+        # ray (P + t u) against all edges: t = cross(A-P, D) / cross(u, D),  s = cross(A-P, u) / cross(u, D)
+        den = u[:, None, 0] * D[None, :, 1] - u[:, None, 1] * D[None, :, 0]
+        ap = A[None, :, :] - P[:, None, :]
+        t = (ap[:, :, 0] * D[None, :, 1] - ap[:, :, 1] * D[None, :, 0]) / np.where(np.abs(den) < 1e-12, np.nan, den)
+        sp = (ap[:, :, 0] * u[:, None, 1] - ap[:, :, 1] * u[:, None, 0]) / np.where(np.abs(den) < 1e-12, np.nan, den)
+        ok = (t > 1e-6) & (sp >= 0) & (sp <= 1)
+        t = np.where(ok, t, np.inf)
+        w = np.minimum(w, t.min(axis=1))
+        res.append(w)
+    return res
+
+
+def rings_valid(rings):
+    """True when every ring is simple, rings do not cross each other, and the winding is right (outer CCW, holes CW)."""
+    for r, ring in enumerate(rings):
+        a = area(ring)
+        if (r == 0 and a <= 1e-7) or (r > 0 and a >= -1e-9):
+            return False
+    A, B, rid, eid = _edges(rings)
+    m = len(A)
+    if m < 4:
+        return False
+    cnt = np.array([len(r) for r in rings])
+    D = B - A
+    # proper segment intersection for all pairs
+    def cr(ux, uy, vx, vy):
+        return ux * vy - uy * vx
+    d1 = cr(D[:, None, 0], D[:, None, 1], A[None, :, 0] - A[:, None, 0], A[None, :, 1] - A[:, None, 1])
+    d2 = cr(D[:, None, 0], D[:, None, 1], B[None, :, 0] - A[:, None, 0], B[None, :, 1] - A[:, None, 1])
+    inter = ((d1 > 1e-12) & (d2 < -1e-12)) | ((d1 < -1e-12) & (d2 > 1e-12))
+    inter &= inter.T
+    # ignore neighbours in the same ring
+    same = rid[:, None] == rid[None, :]
+    diff = np.abs(eid[:, None] - eid[None, :])
+    n_of = cnt[rid][:, None]
+    adj = same & ((diff <= 1) | (diff >= n_of - 1))
+    inter &= ~adj
+    return not bool(inter.any())
+
+
+def _tri_area(poly, tris):
+    return sum(0.5 * _cross(poly[a], poly[b], poly[c]) for a, b, c in tris)
+
 
 # --------------------------------------------------------------------------- triangulation
 def _cross(o, a, b):
@@ -287,17 +369,43 @@ def triangulate(outer, holes):
     return poly, ear_clip(poly)
 
 # --------------------------------------------------------------------------- glyph mesh
-def build_mesh(contours, fringe, bval, scale=1.0):
-    """-> (verts[(x,y,a,b)], indices) in vfont convention (x already +0.5)."""
+def build_mesh(contours, fringe, bval, scale=1.0, adaptive=True):
+    """-> (verts[(x,y,a,b)], indices) in vfont convention (x already +0.5).
+    The fringe half-width is reduced where the stroke is thin (adaptive), otherwise the inset fill polygon
+    would collapse and thin letters turn into solid blobs."""
     verts, idx = [], []
     fills = []
     for outer, holes in group_contours([[(x * scale, y * scale) for x, y in c] for c in contours]):
         rings = [outer] + holes
-        inner_rings = []
-        for r in rings:
-            q = offset_ring(r, fringe)
-            o = offset_ring(r, -fringe)
-            inner_rings.append(q)
+        if adaptive:
+            widths = local_widths(rings, fringe)
+            dloc = []
+            for w in widths:
+                d = np.clip(0.40 * w, 0.004, fringe)
+                d = np.minimum(d, np.minimum(np.roll(d, 1), np.roll(d, -1)) * 1.5 + 0.002)   # smooth
+                dloc.append(d.tolist())
+        else:
+            dloc = [[fringe] * len(r) for r in rings]
+        expected = None
+        sc = 1.0
+        poly = tris = None
+        for attempt in range(10):
+            dd = [[x * sc for x in d] for d in dloc]
+            q_rings = [offset_ring(r, d) for r, d in zip(rings, dd)]
+            if not adaptive or rings_valid(q_rings):
+                poly, tris = triangulate(q_rings[0], q_rings[1:])
+                want = sum(area(r) for r in q_rings)
+                got = _tri_area(poly, tris)
+                if not adaptive or abs(got - want) <= 0.02 * max(abs(want), 1e-9):
+                    break
+            sc *= 0.75
+        else:
+            dd = [[0.004] * len(r) for r in rings]
+            q_rings = [offset_ring(r, d) for r, d in zip(rings, dd)]
+            poly, tris = triangulate(q_rings[0], q_rings[1:])
+        for r, d in zip(rings, dd):
+            q = offset_ring(r, d)
+            o = offset_ring(r, [-x for x in d])
             n = len(r)
             for i in range(n):
                 j = (i + 1) % n
@@ -305,9 +413,8 @@ def build_mesh(contours, fringe, bval, scale=1.0):
                 for p, b in ((q[i], bval), (o[i], -bval), (q[j], bval), (o[j], -bval)):
                     verts.append((p[0] + 0.5, p[1], 0.0, b))
                 idx += [base, base + 1, base + 2, base + 1, base + 3, base + 2]
-        fills.append((inner_rings[0], inner_rings[1:]))
-    for q_outer, q_holes in fills:
-        poly, tris = triangulate(q_outer, q_holes)
+        fills.append((poly, tris))
+    for poly, tris in fills:
         base = len(verts)
         for p in poly:
             verts.append((p[0] + 0.5, p[1], 0.0, 1.0))
@@ -371,6 +478,8 @@ def read_kerning(font, cp_of_glyph, upm):
 def detect_layout(d):
     """Return (header_size, glyph_count, kern_count) for a .vfont (FH2: 0xC0, FH3: 0xCC)."""
     c16, k16 = struct.unpack_from('<HH', d, 0x80)
+    if c16 and len(d) == 0xC8 + c16 * 36 + k16 * 12 + 12:   # FH6: 36-byte glyph records
+        return 0xC8, c16, k16
     if c16 and len(d) == 0xC4 + c16 * 28 + k16 * 12 + 12:   # FH4: tables + 12-byte footer, meshes live in .vfont0
         return 0xC4, c16, k16
     cnt = struct.unpack_from('<I', d, 0x80)[0]
@@ -383,13 +492,16 @@ def detect_layout(d):
         total = H + cnt * 28 + nk * 12 + 4 + cnt * 12 + sum(r[2] * 8 + r[3] * 2 for r in recs)
         if total == len(d):
             return H, cnt, nk
-    sys.exit("unrecognised .vfont layout (not FH2 0xC0, FH3 0xCC or FH4 0xC4)")
+    sys.exit("unrecognised .vfont layout (not FH2 0xC0, FH3 0xCC, FH4 0xC4 or FH6 0xC8)")
 
 
 def read_template(path):
     d = open(path, 'rb').read()
     H, cnt, nk = detect_layout(d)
-    cps = [struct.unpack_from('<I', d, H + i * 28)[0] for i in range(cnt)]
+    stride = 36 if H == 0xC8 else 28
+    cps = [struct.unpack_from('<I', d, H + i * stride)[0] for i in range(cnt)]
+    if H == 0xC8:                         # FH6 stores two extra dwords (2, 4) at 0x78..0x7F, inside the name field
+        return d[0x78:0x80] + d[0x84:H], cps, H, nk
     return d[(0x84 if H == 0xC4 else 0x90):H], cps, H, nk
 
 
@@ -409,11 +521,11 @@ def convert(a):
     order = font.getGlyphOrder()
     notdef = '.notdef' if '.notdef' in gs else order[0]
 
-    tmpl_hdr, tmpl_cps, H, tmpl_nk = (None, None, {'fh2': 0xC0, 'fh3': 0xCC, 'fh4': 0xC4}[a.game], None)
+    tmpl_hdr, tmpl_cps, H, tmpl_nk = (None, None, {'fh2': 0xC0, 'fh3': 0xCC, 'fh4': 0xC4, 'fh6': 0xC8}[a.game], None)
     if a.template:
         tmpl_hdr, tmpl_cps, H, tmpl_nk = read_template(a.template)
         print("template: %s layout, %d glyphs, %d kerning pairs"
-              % ({0xCC: "FH3 (0xCC header)", 0xC0: "FH2 (0xC0 header)", 0xC4: "FH4 (.vfont + .vfont0)"}[H], len(tmpl_cps), tmpl_nk))
+              % ({0xCC: "FH3 (0xCC header)", 0xC0: "FH2 (0xC0 header)", 0xC4: "FH4 (.vfont + .vfont0)", 0xC8: "FH6 (.vfont + .vfont0, 36-byte records)"}[H], len(tmpl_cps), tmpl_nk))
     if a.chars:
         wanted = {ord(ch) for ch in a.chars}
     elif a.all:
@@ -449,10 +561,12 @@ def convert(a):
             adv = gs[gname].width / upm * a.scale
             if placeholder(cp) and cp not in cmap:
                 adv = gs[notdef].width / upm * a.scale
-            verts, idx = build_mesh(pen.contours, a.fringe, a.b, a.scale)
+            verts, idx = build_mesh(pen.contours, a.fringe, a.b, a.scale, not a.no_adaptive)
             if len(verts) > 65535:
                 sys.exit("glyph U+%04X has too many vertices; raise --flatness" % cp)
-            glyphs.append((cp, adv, verts, idx))
+            ys = [y * a.scale for c in pen.contours for _, y in c]
+            ext = (max(ys), -min(ys)) if ys else (0.0, 0.0)       # FH6: outline top, and depth below baseline
+            glyphs.append((cp, adv, verts, idx, ext))
             if (n + 1) % 50 == 0:
                 print("  %d / %d glyphs" % (n + 1, len(cps)), file=sys.stderr)
         tv = sum(len(g[2]) for g in glyphs)
@@ -473,10 +587,14 @@ def convert(a):
         kern = kern if a.keep_kerning else []
 
     # header
-    default_hdr = {0xC0: DEFAULT_HDR, 0xCC: DEFAULT_HDR_FH3, 0xC4: DEFAULT_HDR_FH4}[H]
+    default_hdr = {0xC0: DEFAULT_HDR, 0xCC: DEFAULT_HDR_FH3, 0xC4: DEFAULT_HDR_FH4, 0xC8: DEFAULT_HDR_FH6}[H]
     hdr = bytearray(tmpl_hdr if tmpl_hdr else default_hdr)
+    name_tail = b''
+    if H == 0xC8:
+        name_tail = bytes(hdr[:8]) if tmpl_hdr else struct.pack('<II', 2, 4)
+        hdr = hdr[8:] if tmpl_hdr else hdr
     space = next((g[1] for g in glyphs if g[0] == 0x20), 0.25)
-    struct.pack_into('<f', hdr, 0x04 if H == 0xC4 else 0x00, space)
+    struct.pack_into('<f', hdr, 0x04 if H in (0xC4, 0xC8) else 0x00, space)
     if a.ascent is not None or a.descent is not None:
         if H != 0xC0:
             print("warning: --ascent/--descent are only mapped for the FH2 header; ignored")
@@ -489,20 +607,36 @@ def convert(a):
             struct.pack_into('<i', hdr, 0x20, asc)
             struct.pack_into('<i', hdr, 0x24, -dsc)
 
+    if H == 0xC8 and not a.keep_metrics:
+        # header 0xBC = units per em, 0xC0 = cap height, 0xC4 = x-height (both in those units)
+        hu = struct.unpack_from('<i', hdr, 0xBC - 0x84)[0]
+        os2 = font['OS/2']
+        cap = getattr(os2, 'sCapHeight', 0) or 0
+        xh = getattr(os2, 'sxHeight', 0) or 0
+        if cap and xh:
+            struct.pack_into('<i', hdr, 0xC0 - 0x84, int(round(cap / upm * a.scale * hu)))
+            struct.pack_into('<i', hdr, 0xC4 - 0x84, int(round(xh / upm * a.scale * hu)))
+            print("FH6 header: cap height %d, x-height %d (units per em %d)"
+                  % (struct.unpack_from('<i', hdr, 0xC0 - 0x84)[0], struct.unpack_from('<i', hdr, 0xC4 - 0x84)[0], hu))
+
     name = (a.name or os.path.splitext(os.path.basename(a.output))[0]).encode('ascii', 'ignore')[:127]
     out = bytearray()
-    out += name.ljust(0x80, b'\0')
-    if H == 0xC4:                                   # ---- FH4: .vfont (tables) + .vfont0 (meshes)
+    out += name[:0x77].ljust(0x78 if H == 0xC8 else 0x80, b'\0') + name_tail
+    if H in (0xC4, 0xC8):                           # ---- FH4/FH6: .vfont (tables) + .vfont0 (meshes)
         if len(glyphs) > 65535 or len(kern) > 65535:
             sys.exit("too many glyphs / kerning pairs for the FH4 header (16-bit counts)")
         out += struct.pack('<HH', len(glyphs), len(kern))
         out += hdr
         assert len(out) == H, (len(out), H)
         mesh = bytearray()
-        for cp, adv, v, i in glyphs:
+        for cp, adv, v, i, ext in glyphs:
             if len(i) > 65535:
                 sys.exit("glyph U+%04X has too many indices for FH4" % cp)
-            out += struct.pack('<IfHHIIII', cp, adv, len(v), len(i), len(mesh), 0xFFFFFFFF, 0, 0x4D010000)
+            if H == 0xC4:
+                out += struct.pack('<IfHHIIII', cp, adv, len(v), len(i), len(mesh), 0xFFFFFFFF, 0, 0x4D010000)
+            else:   # FH6: + outline top and depth below baseline (floats), different constant tag
+                top, depth = ext if len(v) else (0.0, 0.0)
+                out += struct.pack('<IfffHHIIII', cp, adv, top, depth, len(v), len(i), len(mesh), 0xFFFFFFFF, 0, 0x74010000)
             mesh += struct.pack('<III', cp, len(v), len(i))
             for x, y, aa, bb in v:
                 mesh += struct.pack('<4e', x, y, aa, bb)
@@ -519,12 +653,12 @@ def convert(a):
     out += struct.pack('<IIII', len(glyphs), 0, 0, len(kern))
     out += hdr
     assert len(out) == H, (len(out), H)
-    for cp, adv, v, i in glyphs:
+    for cp, adv, v, i, ext in glyphs:
         out += struct.pack('<IfIIIII', cp, adv, len(v), len(i), 0, 0, 0)
     for l, r, v in kern:
         out += struct.pack('<IIf', l, r, v)
     out += struct.pack('<I', len(glyphs))
-    for cp, adv, v, i in glyphs:
+    for cp, adv, v, i, ext in glyphs:
         out += struct.pack('<III', cp, len(v), len(i))
         for x, y, aa, bb in v:
             out += struct.pack('<4e', x, y, aa, bb)
@@ -532,18 +666,18 @@ def convert(a):
     open(a.output, 'wb').write(out)
     print("wrote %s: %d glyphs, %d kerning pairs, %d bytes" % (a.output, len(glyphs), len(kern), len(out)))
 
-    print("\nCongratulations! You have successfully converted ttf to vfont. for Forza Horizon 4 / 5")
-
 
 def main():
-    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 4 / 5 .vfont")
+    ap = argparse.ArgumentParser(description="TTF/OTF -> Forza Horizon 2 .vfont")
     ap.add_argument('input')
     ap.add_argument('output')
     ap.add_argument('--template', help="original .vfont: copy header fields and code point set")
-    ap.add_argument('--game', choices=['fh2', 'fh3', 'fh4'], default='fh2',
-                    help="header layout when no --template is given (FH3 header is 0xCC bytes; fh4 writes .vfont + .vfont0)")
+    ap.add_argument('--game', choices=['fh2', 'fh3', 'fh4', 'fh6'], default='fh2',
+                    help="header layout when no --template is given (FH3 header is 0xCC bytes; fh4/fh6 write .vfont + .vfont0)")
     ap.add_argument('--single-batch', action='store_true',
                     help="keep total vertices and indices under 65000 (the game's loader packs glyphs into 64K batches; stock fonts fit in one)")
+    ap.add_argument('--keep-metrics', action='store_true', help="FH6: keep cap height / x-height of the template instead of using the TTF's")
+    ap.add_argument('--no-adaptive', action='store_true', help="always use the full --fringe width (old behaviour; thin strokes then collapse into blobs)")
     ap.add_argument('--keep-kerning', action='store_true', help="write kerning even if the template has none")
     ap.add_argument('--name', help="font name stored in the header (default: output file name)")
     ap.add_argument('--chars', help="explicit characters to include, e.g. 'ABC abc 123'")
