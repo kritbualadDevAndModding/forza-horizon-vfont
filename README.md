@@ -12,8 +12,13 @@ Install fonttools
 
 **`pip install fonttools`**
 
-Convert .ttf to .vfont
-___
+and
+
+**`pip install fonttools numpy`**
+
+
+## Convert .ttf to .vfont
+
 ### Forza Horizon 2
 **`python FH2ttf2vfont.py YourFonts.ttf YourFonts.vfont --template Anthem_A.vfont --name YourFonts --all`**
 ___
@@ -72,15 +77,6 @@ ___
 - **Forza Horizon 5** ✅
 - **Forza Horizon 6** ✅
 ___
-### for .vfont convert to .ttf
+### for Export .vfont to .ttf
 
-Install fonttools numpy
-
-1.
-**`python -m pip install fonttools numpy`**
-
-or
-
-**`py -m pip install fonttools numpy`**
-
-2. **`py vfont2ttf.py Horizon_A.vfont`**
+ **`py vfont2ttf.py Horizon_A.vfont`**
