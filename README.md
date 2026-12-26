@@ -71,3 +71,16 @@ ___
 - **Forza Horizon 4 (Steam Only)** ✅
 - **Forza Horizon 5** ✅
 - **Forza Horizon 6** ✅
+___
+### for .vfont convert to .ttf
+
+Install fonttools numpy
+
+1.
+**`python -m pip install fonttools numpy`**
+
+or
+
+**`py -m pip install fonttools numpy`**
+
+2. **`py vfont2ttf.py Horizon_A.vfont`**
