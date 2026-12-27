@@ -76,7 +76,3 @@ ___
 - **Forza Horizon 4 (Steam Only)** ✅
 - **Forza Horizon 5** ✅
 - **Forza Horizon 6** ✅
-___
-### for Export .vfont to .ttf
-
- **`py vfont2ttf.py Horizon_A.vfont`**
